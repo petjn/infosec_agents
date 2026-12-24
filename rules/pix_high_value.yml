@@ -1,0 +1,14 @@
+title: Pix de valor alto
+id: 0b6f6c3e-3d0c-4c43-9b0e-6c1f1f6a1011
+name: pix_high_value
+status: experimental
+description: Transferência a partir de R$ 5.000,00.
+logsource: {product: finx, service: core}
+detection:
+  selection:
+    event: pix_transfer
+    amount_cents|gte: 500000
+  condition: selection
+falsepositives: [Empresas com pagamentos altos de rotina]
+tags: [attack.impact, attack.t1657]
+level: medium

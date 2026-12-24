@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; --accent: light-dark(#0b6b57, #5fd0b5); --line: light-dark(#d5dbd8, #3a4441); }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: light-dark(#f7f9f8, #131917); color: light-dark(#1a2421, #e4ebe8); }
+header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+header strong { font-size: 1.25rem; color: var(--accent); }
+main { max-width: 640px; margin: 0 auto; padding: 32px 24px; }
+h1 { font-size: 1.5rem; margin: 0 0 16px; }
+form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 0 0 24px; }
+label { display: grid; gap: 4px; flex: 1 1 200px; }
+input, button { font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; }
+input { width: 100%; background: transparent; color: inherit; }
+button { background: var(--accent); color: light-dark(#fff, #10201c); border-color: transparent; cursor: pointer; }
+output { font-size: 1.5rem; font-weight: 600; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 0; border-bottom: 1px solid var(--line); }
+th:last-child, td:last-child { text-align: right; font-variant-numeric: tabular-nums; }

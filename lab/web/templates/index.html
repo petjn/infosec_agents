@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finx Pay (laboratório)</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+<header><strong>Finx Pay</strong><span>Laboratório. Empresa e dados fictícios.</span></header>
+<main>
+  <section id="login">
+    <h1>Entrar na conta</h1>
+    <form id="login-form">
+      <label>Usuário <input name="username" autocomplete="username" required></label>
+      <label>Senha <input name="password" type="password" autocomplete="current-password" required></label>
+      <button>Entrar</button>
+    </form>
+  </section>
+  <section id="customer" hidden>
+    <h1 id="owner"></h1>
+    <p>Saldo <output id="balance"></output></p>
+    <form id="pix-form">
+      <label>Enviar Pix (R$) <input name="amount" type="number" min="0.01" step="0.01" required></label>
+      <button>Enviar</button>
+    </form>
+    <form id="search-form">
+      <label>Buscar no extrato <input name="q" type="search"></label>
+      <button>Buscar</button>
+    </form>
+    <table><thead><tr><th>Descrição</th><th>Valor</th></tr></thead><tbody id="statement"></tbody></table>
+  </section>
+  <section id="support" hidden>
+    <h1>Atendimento</h1>
+    <form id="support-form">
+      <label>Número da conta <input name="account" type="number" value="1001" required></label>
+      <label>Chamado <input name="ticket" placeholder="TCK-20001"></label>
+      <button>Consultar</button>
+    </form>
+    <p id="support-result"></p>
+  </section>
+  <p id="message" role="status"></p>
+  <button id="logout" hidden>Sair</button>
+</main>
+</body>
+</html>

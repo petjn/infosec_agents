@@ -1,0 +1,24 @@
+title: Página inexistente
+id: 0b6f6c3e-3d0c-4c43-9b0e-6c1f1f6a1005
+name: http_not_found
+status: experimental
+logsource: {product: finx, service: edge}
+detection:
+  selection: {event: http_request, status: 404}
+  condition: selection
+level: informational
+---
+title: Varredura de caminhos no site
+id: 0b6f6c3e-3d0c-4c43-9b0e-6c1f1f6a1006
+name: web_scanning_404
+status: experimental
+description: Muitas respostas 404 para a mesma origem em poucos minutos.
+correlation:
+  type: event_count
+  rules: [http_not_found]
+  group-by: [src_ip]
+  timespan: 5m
+  condition: {gte: 20}
+falsepositives: [Varredura de vulnerabilidades com mudança aprovada]
+tags: [attack.reconnaissance, attack.t1595]
+level: medium

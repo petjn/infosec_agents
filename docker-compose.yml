@@ -1,0 +1,40 @@
+# Laboratório local da Finx Pay. Só o nginx publica porta, e apenas em 127.0.0.1.
+# A aplicação e o coletor ficam em uma rede sem saída para a internet.
+name: finx-lab
+
+services:
+  edge:
+    image: nginx:1.29-alpine
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["./lab/edge/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    networks: [entrada, interna]
+    depends_on: [web]
+
+  web:
+    build: ./lab/web
+    environment:
+      HOST: 0.0.0.0
+      TRUST_PROXY: "1"
+      COLLECTOR_URL: http://collector:9000/events
+      COLLECTOR_TOKEN: ${COLLECTOR_TOKEN:-token-local-do-laboratorio}
+    networks: [interna]
+    depends_on: [collector]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  collector:
+    build: ./lab/collector
+    environment:
+      HOST: 0.0.0.0
+      LOG_PATH: /logs/events.jsonl
+      COLLECTOR_TOKEN: ${COLLECTOR_TOKEN:-token-local-do-laboratorio}
+    volumes: ["./data/live:/logs"]
+    networks: [interna]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  entrada:
+  interna:
+    internal: true

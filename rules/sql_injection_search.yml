@@ -1,0 +1,26 @@
+title: Sintaxe de SQL na busca
+id: 0b6f6c3e-3d0c-4c43-9b0e-6c1f1f6a1007
+name: sql_syntax_in_search
+status: experimental
+logsource: {product: finx, service: core}
+detection:
+  selection:
+    event: tx_search
+    query|contains: ["' or ", "' and ", "union select", "order by", "--"]
+  condition: selection
+level: informational
+---
+title: Tentativa de SQL injection na busca de transações
+id: 0b6f6c3e-3d0c-4c43-9b0e-6c1f1f6a1008
+name: sql_injection_search
+status: experimental
+description: Agrupa por sessão as buscas que contêm sintaxe de SQL.
+correlation:
+  type: event_count
+  rules: [sql_syntax_in_search]
+  group-by: [session_id]
+  timespan: 1h
+  condition: {gte: 1}
+falsepositives: [Busca legítima que contém dois traços]
+tags: [attack.initial-access, attack.t1190]
+level: high

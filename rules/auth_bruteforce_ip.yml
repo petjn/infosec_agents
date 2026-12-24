@@ -1,0 +1,24 @@
+title: Falha de login
+id: 0b6f6c3e-3d0c-4c43-9b0e-6c1f1f6a1001
+name: login_failed_bruteforce
+status: experimental
+logsource: {product: finx, service: auth}
+detection:
+  selection: {event: login_failed}
+  condition: selection
+level: informational
+---
+title: Muitas falhas de login vindas do mesmo IP
+id: 0b6f6c3e-3d0c-4c43-9b0e-6c1f1f6a1002
+name: auth_bruteforce_ip
+status: experimental
+description: Volume alto de falhas de login de uma única origem em poucos minutos.
+correlation:
+  type: event_count
+  rules: [login_failed_bruteforce]
+  group-by: [src_ip]
+  timespan: 5m
+  condition: {gte: 15}
+falsepositives: [Cliente que esqueceu a senha]
+tags: [attack.credential-access, attack.t1110]
+level: high
