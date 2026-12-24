@@ -7,4 +7,5 @@ __pycache__/
 # Gerados: `python -m soc generate` recria os datasets a partir da semente.
 datasets/
 runs/
+runs-red/
 data/

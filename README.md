@@ -7,12 +7,14 @@ O agente tria alertas, procura o que as regras deixaram passar, reconstrói inci
 ```mermaid
 flowchart LR
   G[Gerador sintético] -->|events.jsonl| R[Regras Sigma]
-  S[Site e API Finx Pay] --> C[Coletor] -->|events.jsonl| R
+  RED[Agente red team] -->|ataques| S[Site e API Finx Pay]
+  S --> C[Coletor] -->|events.jsonl| R
   R -->|alertas| A[Agente blue team]
   A -->|relatório e regras| P{Analista}
   P -->|promote| R
   G -->|gabarito| M[Avaliador]
   A -->|relatório| M
+  RED -->|objetivos| M
 ```
 
 Todos os dados, pessoas e empresas são fictícios.
@@ -76,10 +78,27 @@ Mais detalhes em [arquitetura e avaliação](docs/arquitetura.md) e [o papel do 
 - São 8 incidentes por dataset, e o modelo varia entre execuções. Rode mais de uma vez antes de comparar.
 - As correções de código propostas não têm nota automática. A revisão é humana.
 
+## Red team
+
+Um agente de red team ataca o site ao vivo da Finx Pay — num laboratório
+fechado e local, em falhas plantadas de uma empresa fictícia — e deixa no log os
+eventos que o blue team investiga. Um round pontua os dois lados:
+
+```bash
+pip install -e ".[lab]"
+python -m redteam round          # red ataca, a linha de base do blue detecta, placar
+```
+
+Na última execução, o red alcançou **8 de 8** objetivos e a linha de base do
+blue team detectou **5**. Os três furtivos (sessão roubada, chave de parceiro
+fora da rede, suporte sem chamado) são as lacunas que o blue team fecha com
+novas regras. Com uma única ferramenta presa ao alvo, o agente não alcança nada
+fora do laboratório. Detalhes em [red-team.md](docs/red-team.md).
+
 ## Próximos passos
 
 - Chatbot de atendimento da Finx Pay, com logs e detecção de prompt injection.
-- Exercícios de red team contra o laboratório local.
+- Fechar as lacunas do round com regras Sigma novas, medidas em `holdout`.
 
 ## Testes
 
