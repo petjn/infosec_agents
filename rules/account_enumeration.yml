@@ -1,0 +1,24 @@
+title: Consulta de conta
+id: 0b6f6c3e-3d0c-4c43-9b0e-6c1f1f6a1009
+name: account_view_any
+status: experimental
+logsource: {product: finx, service: core}
+detection:
+  selection: {event: account_view, status: 200}
+  condition: selection
+level: informational
+---
+title: Uma sessão consultou muitas contas diferentes
+id: 0b6f6c3e-3d0c-4c43-9b0e-6c1f1f6a1010
+name: account_enumeration
+status: experimental
+description: Indício de falha de autorização por objeto (OWASP API1:2023).
+correlation:
+  type: value_count
+  rules: [account_view_any]
+  group-by: [session_id]
+  timespan: 10m
+  condition: {field: account_id, gte: 10}
+falsepositives: [Contador com contas delegadas]
+tags: [attack.collection, attack.t1119]
+level: high

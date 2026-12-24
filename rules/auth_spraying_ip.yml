@@ -1,0 +1,24 @@
+title: Falha de login
+id: 0b6f6c3e-3d0c-4c43-9b0e-6c1f1f6a1003
+name: login_failed_spraying
+status: experimental
+logsource: {product: finx, service: auth}
+detection:
+  selection: {event: login_failed}
+  condition: selection
+level: informational
+---
+title: Um IP falhou login em muitos usuários
+id: 0b6f6c3e-3d0c-4c43-9b0e-6c1f1f6a1004
+name: auth_spraying_ip
+status: experimental
+description: Poucas tentativas por usuário, espalhadas por muitos usuários.
+correlation:
+  type: value_count
+  rules: [login_failed_spraying]
+  group-by: [src_ip]
+  timespan: 1h
+  condition: {field: user, gte: 8}
+falsepositives: [Escritório com muitos clientes atrás do mesmo NAT]
+tags: [attack.credential-access, attack.t1110.003]
+level: high
