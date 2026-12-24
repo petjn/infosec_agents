@@ -36,6 +36,15 @@ CREATE TABLE sessions (token TEXT PRIMARY KEY, public_id TEXT, username TEXT);
 """
 PEOPLE = (("ana.souza", "Ana Souza", 1001, 1_532_099), ("bruno.lima", "Bruno Lima", 1002, 884_120),
           ("carla.dias", "Carla Dias", 1003, 245_050))
+# Mais clientes, com ids em sequência, para que uma enumeração de contas de
+# terceiros tenha alvos de verdade. Os três acima mantêm os dados dos exemplos
+# do README; estes completam a base. Senha igual: é um laboratório.
+PEOPLE += tuple((f"{name.split()[0].lower()}.{name.split()[1].lower()}", name, 1004 + i,
+                 500_000 + i * 37_111) for i, name in enumerate(n.strip() for n in
+                 "Diego Prado,Elisa Nunes,Fabio Gomes,Gabriela Dias,Heitor Lima,Iris Moraes,"
+                 "Joao Klein,Karina Alves,Lucas Barros,Marina Esteves,Nelson Cardoso,Olivia Ramos,"
+                 "Paulo Ferreira,Quezia Henriques,Rafael Ibarra,Sofia Oliveira,Tiago Almeida,"
+                 "Bianca Rocha,Caio Mendes,Daniela Freitas".split(",")))
 STATEMENT = (("Pix recebido", 25_000), ("Energia elétrica", -18_990), ("Mercado", -31_275),
              ("Aluguel -- junho", -180_000), ("Estorno de compra", 7_899))
 
@@ -78,7 +87,11 @@ def log_event(event: str, service: str, status: int, **fields: Any) -> None:
         "status": status, "src_ip": client_ip(), "user_agent": request.headers.get("User-Agent", ""),
     }
     if session := getattr(g, "session", None):
-        record |= {"user": session["username"], "session_id": session["public_id"]}
+        # session_id modela a sessão do app do cliente. O acesso de suporte é
+        # identificado pelo usuário (staff), como no log sintético.
+        record["user"] = session["username"]
+        if session["role"] == "customer":
+            record["session_id"] = session["public_id"]
     g.logged = True
     send_event(record | fields)
 

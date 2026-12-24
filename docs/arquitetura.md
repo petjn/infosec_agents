@@ -13,6 +13,7 @@
 | `soc/mcp_server.py` | Ferramentas do agente |
 | `soc/runner.py` | Execução pelo Claude Code |
 | `soc/scorer.py` | Placar |
+| `redteam/` | Agente de red team e o round red × blue (ver [red-team.md](red-team.md)) |
 
 A aplicação e o coletor ficam em uma rede Docker sem saída para a internet. A aplicação não monta o volume do log, então quem a comprometer consegue enviar eventos falsos, mas não apagar os antigos.
 

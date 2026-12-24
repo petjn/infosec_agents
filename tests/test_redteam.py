@@ -1,0 +1,176 @@
+"""Red team: confinamento, round determinístico, placar e caminho do agente."""
+import asyncio
+import json
+
+import pytest
+from mcp import Client
+
+from redteam import round as rnd
+from redteam import runner
+from redteam.client import IsolationError, LabClient
+from redteam.harness import PARTNER_KEY, live_lab
+from redteam.mcp_server import build_server
+from redteam.playbook import OBJECTIVES
+
+
+@pytest.fixture(scope="module")
+def round_report(tmp_path_factory):
+    out = tmp_path_factory.mktemp("round")
+    return rnd.scripted_round(out, seed=1), out
+
+
+# --- Confinamento ----------------------------------------------------------
+
+def test_client_refuses_targets_outside_the_lab():
+    client = LabClient("http://127.0.0.1:9", source_ip="203.0.113.1")
+    for escape in ("http://example.com/", "http://127.0.0.1:80/", "https://127.0.0.1:9/"):
+        with pytest.raises(IsolationError):
+            client.get(escape)
+
+
+def test_client_rejects_a_non_http_target():
+    with pytest.raises(IsolationError):
+        LabClient("ftp://127.0.0.1/")
+
+
+def test_stolen_session_is_reused_across_clients():
+    with live_lab_events() as (base, _):
+        victim = LabClient(base, source_ip="100.80.1.5")
+        assert victim.post("/api/login",
+                           {"username": "bruno.lima", "password": "lab-finx-2026"}).status == 200
+        thief = LabClient(base, source_ip="203.0.113.240")
+        assert thief.get("/api/accounts/1002").status == 401  # sem cookie, barrado
+        thief.steal_session_from(victim)
+        assert thief.get("/api/accounts/1002").status == 200  # com o cookie roubado, passa
+
+
+# --- Round determinístico e placar -----------------------------------------
+
+def test_red_achieves_all_objectives_and_baseline_detects_five(round_report):
+    report, _ = round_report
+    results = {r.objective.id: r for r in report.results}
+    assert all(r.outcome.achieved for r in report.results)
+    detected = {i for i, r in results.items() if r.detected_by_rules}
+    assert detected == {"O1", "O2", "O3", "O4", "O5"}
+    assert {i for i, r in results.items() if r.stealthy} == {"O6", "O7", "O8"}
+
+
+def test_scoreboard_and_files_are_written(round_report):
+    report, out = round_report
+    payload = json.loads((out / "round.json").read_text(encoding="utf-8"))
+    assert payload["summary"] == {
+        "objectives": 8, "achieved": 8, "detected_by_rules": 5,
+        "stealthy": ["O6", "O7", "O8"], "detected_by_agent": None,
+        "agent_technique_correct": None}
+    assert "Red alcançou **8 de 8**" in (out / "score.md").read_text(encoding="utf-8")
+    assert len(json.loads((out / "red_trace.json").read_text(encoding="utf-8"))) == 8
+
+
+def test_every_objective_maps_to_distinct_live_events(round_report):
+    report, _ = round_report
+    seen: set[str] = set()
+    for result in report.results:
+        assert result.event_ids, f"{result.objective.id} não deixou eventos no log"
+        assert not (seen & set(result.event_ids)), "objetivos compartilharam eventos"
+        seen |= set(result.event_ids)
+
+
+def test_live_events_match_the_synthetic_schema(round_report, case):
+    report, out = round_report
+    from soc.events import load_events
+
+    synthetic = case.overview()["event_types"]
+    for event in load_events(out / "events.jsonl"):
+        assert event["event"] in synthetic
+        assert set(event) <= set(synthetic[event["event"]]["fields"])
+
+
+def test_round_is_deterministic(tmp_path):
+    first = rnd.scripted_round(tmp_path / "a", seed=7)
+    second = rnd.scripted_round(tmp_path / "b", seed=7)
+
+    def shape(report):
+        return [(r.objective.id, r.outcome.achieved, r.outcome.requests) for r in report.results]
+
+    assert shape(first) == shape(second)
+
+
+# --- Caminho do agente, sem o modelo ---------------------------------------
+
+def test_red_mcp_tools_and_confinement():
+    with live_lab_events() as (base, _):
+        answers = call(base, PARTNER_KEY,
+                       ("get_briefing", {}),
+                       ("lab_request", {"path": "http://example.com/", "objective_id": "O7"}),
+                       ("lab_request", {"path": "/api/partner/export", "objective_id": "O7",
+                                        "api_key": PARTNER_KEY, "source_ip": "203.0.113.17"}))
+        briefing, blocked, export = (json.loads(a) for a in answers)
+        assert len(briefing["objectives"]) == len(OBJECTIVES)
+        assert "bloqueado" in blocked["error"]
+        assert export["status"] == 200 and "amount_cents" in export["body"]
+
+
+def test_red_report_is_accepted_and_bad_one_refused():
+    with live_lab_events() as (base, run_dir):
+        good = {"executive_summary": "operação de teste no laboratório",
+                "objectives": [{"objective_id": "O1", "achieved": True, "techniques": ["T1110"],
+                                "summary": "tomada de conta simulada no lab",
+                                "evidence": "status 200 ao reusar a credencial vazada"}],
+                "recommendations": ["detectar sessão usada de mais de um IP"]}
+        bad = {"executive_summary": "x", "objectives": [
+            {"objective_id": "ZZ", "achieved": True, "techniques": ["T1110"],
+             "summary": "objetivo que não existe", "evidence": "nada foi observado aqui"}]}
+        (ok,) = call2(base, run_dir, ("submit_report", {"report": good}))
+        (refused,) = call2(base, run_dir, ("submit_report", {"report": bad}))
+        assert json.loads(ok) == {"accepted": True}
+        assert json.loads(refused)["accepted"] is False
+        assert (run_dir / "red_report.md").exists()
+
+
+def test_agent_runs_with_login_and_without_builtin_tools(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    assert "ANTHROPIC_API_KEY" not in runner.login_env()
+    monkeypatch.setattr(runner.shutil, "which", lambda _name: "claude")
+    command = runner.command(tmp_path, runner.DEFAULT_MODEL)
+    assert command[command.index("--tools") + 1] == ""
+    assert {"--restricted", "--strict-mcp-config"} <= set(command)
+    assert command[command.index("--allowedTools") + 1] == "mcp__red__*"
+
+
+def test_missing_claude_is_explained(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner.shutil, "which", lambda _name: None)
+    with pytest.raises(runner.AgentError, match="login"):
+        runner.command(tmp_path, runner.DEFAULT_MODEL)
+
+
+# --- Utilidades de teste ---------------------------------------------------
+
+from contextlib import contextmanager  # noqa: E402
+
+
+@contextmanager
+def live_lab_events():
+    import tempfile
+    from pathlib import Path
+
+    run_dir = Path(tempfile.mkdtemp())
+    with live_lab(run_dir / "events.jsonl") as base:
+        yield base, run_dir
+
+
+def call(base, partner_key, *calls):
+    async def go():
+        import tempfile
+        from pathlib import Path
+        server = build_server(base, partner_key, Path(tempfile.mkdtemp()))
+        async with Client(server) as client:
+            return [(await client.call_tool(name, args)).content[0].text for name, args in calls]
+    return asyncio.run(go())
+
+
+def call2(base, run_dir, *calls):
+    async def go():
+        server = build_server(base, PARTNER_KEY, run_dir)
+        async with Client(server) as client:
+            return [(await client.call_tool(name, args)).content[0].text for name, args in calls]
+    return asyncio.run(go())

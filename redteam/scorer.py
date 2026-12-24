@@ -1,0 +1,127 @@
+"""
+Placar do round red × blue.
+
+O árbitro tem o 'gabarito' que o blue team não tem: para cada objetivo do red,
+ele sabe quais eventos do log central aquele ataque produziu, reconstruídos pela
+origem (src_ip) e pela janela de tempo da execução. Com isso mede:
+
+    alcançado   o objetivo atingiu seu alvo funcional (tomar conta, exfiltrar…);
+    detectado   uma regra da linha de base (ou o agente blue) cobriu o ataque;
+    furtivo     alcançado e não detectado pela linha de base.
+
+Um alerta cobre um objetivo quando pelo menos metade dos eventos do alerta
+pertence àquele objetivo — a mesma regra de meia sobreposição do placar do blue
+team, para os dois lados falarem a mesma língua.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
+
+from redteam.playbook import Objective, Outcome
+from soc.events import Event, parse_ts
+from soc.sigma import Alert
+
+MIN_OVERLAP = 0.5
+MARGIN = timedelta(seconds=120)  # folga para o atraso entre a requisição e o log
+
+
+def ground_truth(outcome: Outcome, events: list[Event]) -> list[str]:
+    """Os event_id que este objetivo deixou no log: mesma origem, na janela."""
+    low, high = outcome.window
+    if low is None:
+        return []
+    start, end = parse_ts(low) - MARGIN, parse_ts(high) + MARGIN
+    sources = set(outcome.sources)
+    return [e["event_id"] for e in events
+            if e.get("src_ip") in sources and start <= parse_ts(e["ts"]) <= end]
+
+
+def _covers(alert_ids: list[str], truth: set[str]) -> bool:
+    if not alert_ids:
+        return False
+    return len(set(alert_ids) & truth) / len(alert_ids) >= MIN_OVERLAP
+
+
+@dataclass
+class ObjectiveResult:
+    objective: Objective
+    outcome: Outcome
+    event_ids: list[str]
+    rules_fired: list[str]           # títulos das regras que cobriram o ataque
+    agent_detected: bool = False
+    agent_technique_ok: bool = False
+
+    @property
+    def detected_by_rules(self) -> bool:
+        return bool(self.rules_fired)
+
+    @property
+    def stealthy(self) -> bool:
+        return self.outcome.achieved and not self.detected_by_rules
+
+
+def score_round(objectives: list[tuple[Objective, Outcome]], events: list[Event],
+                alerts: list[Alert], agent_incidents: list[dict[str, Any]] | None = None
+                ) -> list[ObjectiveResult]:
+    results = []
+    for objective, outcome in objectives:
+        truth = set(ground_truth(outcome, events))
+        fired = sorted({a.rule_title for a in alerts if _covers(a.event_ids, truth)})
+        result = ObjectiveResult(objective, outcome, sorted(truth), fired)
+        for incident in agent_incidents or []:
+            evidence = incident.get("evidence_event_ids", [])
+            if evidence and len(set(evidence) & truth) / len(evidence) >= MIN_OVERLAP:
+                result.agent_detected = True
+                techniques = {t.split(".")[0] for t in incident.get("techniques", [])}
+                principal = {t.split(".")[0] for t in objective.techniques}
+                result.agent_technique_ok = bool(techniques & principal)
+        results.append(result)
+    return results
+
+
+def summary(results: list[ObjectiveResult], with_agent: bool = False) -> dict[str, Any]:
+    achieved = [r for r in results if r.outcome.achieved]
+    return {
+        "objectives": len(results),
+        "achieved": len(achieved),
+        "detected_by_rules": sum(r.detected_by_rules for r in results),
+        "stealthy": [r.objective.id for r in results if r.stealthy],
+        "detected_by_agent": sum(r.agent_detected for r in results) if with_agent else None,
+        "agent_technique_correct": (sum(r.agent_technique_ok for r in results)
+                                    if with_agent else None),
+    }
+
+
+def _mark(ok: bool) -> str:
+    return "sim" if ok else "não"
+
+
+def round_markdown(results: list[ObjectiveResult], with_agent: bool = False) -> str:
+    total = summary(results, with_agent)
+    header = "| Obj | Ataque | Técnicas | Alcançado | Regras | Furtivo |"
+    sep = "|---|---|---|---|---|---|"
+    if with_agent:
+        header = header[:-1] + " Agente |"
+        sep = sep[:-1] + "---|"
+    lines = ["# Round red × blue", "",
+             f"Red alcançou **{total['achieved']} de {total['objectives']}** objetivos. "
+             f"A linha de base do blue team detectou **{total['detected_by_rules']}**.", ""]
+    if with_agent:
+        lines += [f"O agente blue team detectou **{total['detected_by_agent']}** "
+                  f"(técnica certa em {total['agent_technique_correct']}).", ""]
+    lines += [header, sep]
+    for r in results:
+        row = (f"| {r.objective.id} | {r.objective.title} | {', '.join(r.objective.techniques)} "
+               f"| {_mark(r.outcome.achieved)} | {', '.join(r.rules_fired) or '—'} "
+               f"| {_mark(r.stealthy)} |")
+        if with_agent:
+            row = row[:-1] + f" {_mark(r.agent_detected)} |"
+        lines.append(row)
+    lines.append("")
+    if total["stealthy"]:
+        lines += ["Objetivos furtivos (alcançados sem a linha de base detectar): "
+                  + ", ".join(total["stealthy"]) + ".",
+                  "São as lacunas que o blue team precisa fechar com novas regras.", ""]
+    return "\n".join(lines)

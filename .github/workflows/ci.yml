@@ -24,4 +24,8 @@ jobs:
           python -m soc generate
           python -m soc baseline >> "$GITHUB_STEP_SUMMARY"
           python -m soc baseline --dataset datasets/holdout >> "$GITHUB_STEP_SUMMARY"
+      - name: Round red x blue, deterministico e sem modelo
+        run: |
+          python -m redteam round --out runs-red/ci
+          cat runs-red/ci/score.md >> "$GITHUB_STEP_SUMMARY"
       - run: docker compose build
