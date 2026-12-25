@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import random
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any, Callable
@@ -127,14 +128,29 @@ def duel(out_dir: Path, model: str, seed: int = 1,
          blue: Callable[..., Path] = blue_runner.investigate) -> str:
     out_dir.mkdir(parents=True, exist_ok=True)
     events_path, rng = out_dir / "events.jsonl", random.Random(seed)
-    (out_dir / "context.yml").write_text(
-        yaml.safe_dump(CONTEXT, allow_unicode=True, sort_keys=False), encoding="utf-8")
     with live_lab(events_path) as base_url:
         lab = Lab(base_url, PARTNER_KEY)
         background(lab, rng)
         print("Red team:", flush=True)
         red_dir = red(base_url, PARTNER_KEY, model)
         background(lab, rng)
+    return defend(out_dir, red_dir, model, blue)
+
+
+def rematch(previous: Path, out_dir: Path, model: str,
+            blue: Callable[..., Path] = blue_runner.investigate) -> str:
+    """Só o blue, de novo, no log de uma rodada anterior, que fica intacta."""
+    red_dir = Path(json.loads((previous / "duel.json").read_text(encoding="utf-8"))["red_run"])
+    out_dir.mkdir(parents=True)
+    shutil.copy(previous / "events.jsonl", out_dir)
+    return defend(out_dir, red_dir, model, blue)
+
+
+def defend(out_dir: Path, red_dir: Path, model: str, blue: Callable[..., Path]) -> str:
+    """O blue investiga o log e o árbitro pontua os dois lados."""
+    (out_dir / "context.yml").write_text(
+        yaml.safe_dump(CONTEXT, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    events_path = out_dir / "events.jsonl"
     events = load_events(events_path)
     trace = read_trace(red_dir)
     pairs = judge(trace, events)

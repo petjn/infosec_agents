@@ -1,6 +1,7 @@
 """Red team: confinamento, round determinístico, placar e caminho do agente."""
 import asyncio
 import json
+import shutil
 
 import pytest
 from mcp import Client
@@ -146,7 +147,7 @@ def test_missing_claude_is_explained(tmp_path, monkeypatch):
 # --- Rodada com dois agentes, sem o modelo -----------------------------------
 
 def test_duel_scores_both_agents_from_the_log(tmp_path):
-    from redteam.duel import duel
+    from redteam.duel import duel, rematch
     from redteam.playbook import Lab
     from soc.events import load_events
     from tests.test_agent import SESSION_RULE
@@ -184,6 +185,10 @@ def test_duel_scores_both_agents_from_the_log(tmp_path):
     assert "| Alertas falsos nesta rodada | 0 | 0 |" in text
     assert "red, claude-outro; blue, não registrado" in text
     assert "| Furtivo | Agente |" in text
+    shutil.rmtree(blue_dir)
+    before = (tmp_path / "out/score.md").read_bytes()
+    assert rematch(tmp_path / "out", tmp_path / "again", "nenhum", blue=fake_blue) == text
+    assert (tmp_path / "out/score.md").read_bytes() == before
 
 
 def test_mcp_can_reuse_a_session_and_gives_starting_material():
