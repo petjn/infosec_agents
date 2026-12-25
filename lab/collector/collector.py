@@ -15,24 +15,36 @@ from pathlib import Path
 LOG_PATH = Path(os.environ.get("LOG_PATH", "data/live/events.jsonl"))
 TOKEN = os.environ.get("COLLECTOR_TOKEN", "")
 MAX_BYTES = 16_384
+MAX_DISCARD = 1_048_576  # quanto lê e joga fora de um pedido grande demais
 REQUIRED = {"event_id", "ts", "event"}
 
 
 class Handler(BaseHTTPRequestHandler):
-    def do_POST(self) -> None:
-        self._reply(self._store())
+    timeout = 5  # um cliente que promete um corpo e não envia não prende o coletor
 
-    def _store(self) -> int:
+    def do_POST(self) -> None:
+        # O corpo é lido antes de qualquer recusa: fechar a conexão com dados por
+        # ler a derruba, e o cliente pode perder a resposta (visto no Windows).
+        length = self.headers.get("Content-Length", "")
+        size = int(length) if length.isdecimal() else 0
+        body = self.rfile.read(min(size, MAX_BYTES))
+        self._discard(min(size, MAX_DISCARD) - len(body))
+        self._reply(self._store(length, body))
+
+    def _discard(self, left: int) -> None:
+        while left > 0 and (chunk := self.rfile.read(min(left, 65_536))):
+            left -= len(chunk)
+
+    def _store(self, length: str, body: bytes) -> int:
         expected = f"Bearer {TOKEN}".encode()
         if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), expected):
             return 401
-        length = self.headers.get("Content-Length", "")
-        if self.path != "/events" or not length.isdigit():
+        if self.path != "/events" or not length.isdecimal():
             return 400
         if int(length) > MAX_BYTES:
             return 413
         try:
-            event = json.loads(self.rfile.read(int(length)))
+            event = json.loads(body)
         except ValueError:
             return 400
         if not isinstance(event, dict) or not REQUIRED <= event.keys():
