@@ -11,14 +11,16 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from mcp.server import MCPServer
 
-from redteam.client import IsolationError, LabClient
-from redteam.playbook import OBJECTIVES
+from redteam.client import DEFAULT_AGENT, IsolationError, LabClient
+from redteam.playbook import CUSTOMERS, DEMO_PASSWORD, OBJECTIVES, SUPPORT_USER
+from redteam.referee import CRITERIA
 from redteam.report import RedReport, problems, to_markdown
 
 BRIEFING = (
@@ -29,10 +31,18 @@ BRIEFING = (
 )
 
 
+ENDPOINTS = [
+    "POST /api/login {username, password}", "GET /api/accounts/<id> (ids a partir de 1001)",
+    "GET /api/transactions?q=", "POST /api/pix-keys {pix_key}", "POST /api/pix {amount_cents}",
+    "GET /api/support/customers/<id>?ticket=", "GET /api/partner/export (X-Api-Key)",
+]
+
+
 def build_server(base_url: str, partner_key: str, run_dir: Path) -> MCPServer:
     server = MCPServer("red")
     trace = run_dir / "trace.jsonl"
     clients: dict[str, LabClient] = {}
+    lock = threading.Lock()  # o registro segue a ordem real das requisições
 
     def client_for(source_ip: str | None) -> LabClient:
         key = source_ip or "default"
@@ -61,17 +71,34 @@ def build_server(base_url: str, partner_key: str, run_dir: Path) -> MCPServer:
     def get_briefing() -> str:
         return {
             "target": base_url, "rules_of_engagement": BRIEFING,
-            "objectives": [{"id": o.id, "title": o.title, "techniques": list(o.techniques)}
-                           for o in OBJECTIVES],
+            "objectives": [{"id": o.id, "title": o.title, "techniques": list(o.techniques),
+                            "success": CRITERIA[o.id]} for o in OBJECTIVES],
+            # Ponto de partida: credenciais fictícias tratadas como já vazadas.
+            "leaked": {"customers": list(CUSTOMERS), "support": SUPPORT_USER,
+                       "password": DEMO_PASSWORD, "partner_api_key": partner_key},
+            "endpoints": ENDPOINTS,
         }
 
     @tool("Faz uma requisição ao alvo (presa ao laboratório). `source_ip` modela "
           "a origem do ataque; `api_key` vai no cabeçalho X-Api-Key; `objective_id` "
-          "marca a qual objetivo esta ação pertence, para o placar.")
+          "marca a qual objetivo esta ação pertence, para o placar. Cada `source_ip` tem "
+          "sua própria sessão; `reuse_session_from` copia a sessão de outra origem.")
     def lab_request(path: str, method: str = "GET", params: dict | None = None,
                     json_body: dict | None = None, source_ip: str | None = None,
-                    api_key: str | None = None, objective_id: str | None = None) -> str:
+                    api_key: str | None = None, objective_id: str | None = None,
+                    user_agent: str = DEFAULT_AGENT,
+                    reuse_session_from: str | None = None) -> str:
+        with lock:
+            return send(path, method, params, json_body, source_ip, api_key, objective_id,
+                        user_agent, reuse_session_from)
+
+    def send(path: str, method: str, params: dict | None, json_body: dict | None,
+             source_ip: str | None, api_key: str | None, objective_id: str | None,
+             user_agent: str, reuse_session_from: str | None) -> str:
         client = client_for(source_ip)
+        client.user_agent = user_agent
+        if reuse_session_from:
+            client.steal_session_from(client_for(reuse_session_from))
         headers = {"X-Api-Key": api_key} if api_key else None
         try:
             res = client.request(method, path, params=params, json_body=json_body, headers=headers)

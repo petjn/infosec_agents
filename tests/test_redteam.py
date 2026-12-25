@@ -143,6 +143,57 @@ def test_missing_claude_is_explained(tmp_path, monkeypatch):
         runner.command(tmp_path, runner.DEFAULT_MODEL)
 
 
+# --- Rodada com dois agentes, sem o modelo -----------------------------------
+
+def test_duel_scores_both_agents_from_the_log(tmp_path):
+    from redteam.duel import duel
+    from redteam.playbook import Lab
+    from soc.events import load_events
+    from tests.test_agent import SESSION_RULE
+
+    red_dir, blue_dir = tmp_path / "red", tmp_path / "blue"
+
+    def fake_red(target, key, _model):
+        red_dir.mkdir()
+        with open(red_dir / "trace.jsonl", "w", encoding="utf-8") as fh:
+            for objective, outcome in rnd.run_playbook(Lab(target, key), 1):
+                # O2 fica sem marcação: não conta como alcançado nem como inocente.
+                tag = None if objective.id == "O2" else objective.id
+                for entry in outcome.trace:
+                    fh.write(json.dumps(entry | {"objective_id": tag}) + "\n")
+        return red_dir
+
+    def fake_blue(events_path, _model):
+        assert (events_path.parent / "context.yml").exists()
+        exports = [e["event_id"] for e in load_events(events_path)
+                   if e["event"] == "partner_export" and e["src_ip"] != "192.0.2.21"]
+        (blue_dir / "proposed_rules").mkdir(parents=True)
+        (blue_dir / "proposed_rules/session_two_countries.yml").write_text(SESSION_RULE, "utf-8")
+        (blue_dir / "report.json").write_text(json.dumps({"incidents": [
+            {"title": "Chave", "techniques": ["T1552"], "evidence_event_ids": exports}]}), "utf-8")
+        return blue_dir
+
+    text = duel(tmp_path / "out", "nenhum", red=fake_red, blue=fake_blue)
+    objectives = {o["id"]: o for o in json.loads(
+        (tmp_path / "out/round.json").read_text("utf-8"))["objectives"]}
+    assert [i for i, o in objectives.items() if not o["achieved"]] == ["O2"]
+    assert [i for i, o in objectives.items() if o["detected_by_agent"]] == ["O7"]
+    assert "| Incidentes no holdout | 5 de 8 | 6 de 8 |" in text
+    assert "| Alertas falsos nesta rodada | 0 | 0 |" in text
+
+
+def test_mcp_can_reuse_a_session_and_gives_starting_material():
+    with live_lab_events() as (base, _):
+        briefing, _, reused = (json.loads(a) for a in call(
+            base, PARTNER_KEY, ("get_briefing", {}),
+            ("lab_request", {"path": "/api/login", "method": "POST", "source_ip": "100.80.1.5",
+                             "json_body": {"username": "ana.souza", "password": "lab-finx-2026"}}),
+            ("lab_request", {"path": "/api/accounts/1001", "source_ip": "203.0.113.9",
+                             "reuse_session_from": "100.80.1.5"})))
+        assert briefing["leaked"]["partner_api_key"] == PARTNER_KEY
+        assert reused["status"] == 200
+
+
 # --- Utilidades de teste ---------------------------------------------------
 
 from contextlib import contextmanager  # noqa: E402

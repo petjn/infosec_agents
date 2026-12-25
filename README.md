@@ -86,11 +86,13 @@ eventos que o blue team investiga. Um round pontua os dois lados:
 
 ```bash
 pip install -e ".[lab]"
-python -m redteam round          # red ataca, a linha de base do blue detecta, placar
+python -m redteam round   # red com roteiro fixo, sem modelo
+python -m redteam duel    # um modelo em cada lado, pelo Claude Code
 ```
 
-Na última execução, o red alcançou **8 de 8** objetivos e a linha de base do
-blue team detectou **5**. Os três furtivos (sessão roubada, chave de parceiro
+No roteiro fixo, que já parte de credenciais vazadas, o red cumpre os 8
+objetivos e a linha de base do blue team detecta **5**. Isso testa o laboratório
+e o placar, não a habilidade de um agente. Os três furtivos (sessão roubada, chave de parceiro
 fora da rede, suporte sem chamado) são as lacunas que o blue team fecha com
 novas regras. Com uma única ferramenta presa ao alvo, o agente não alcança nada
 fora do laboratório. Detalhes em [red-team.md](docs/red-team.md).
