@@ -54,6 +54,13 @@ def cmd_duel(args: argparse.Namespace) -> None:
     print(f"Placar e eventos em {out_dir}")
 
 
+def cmd_rescore(args: argparse.Namespace) -> None:
+    from redteam.duel import rescore
+
+    for run in args.runs:
+        print(rescore(run))
+
+
 def cmd_score(args: argparse.Namespace) -> None:
     """Pontua a operação de um agente red (trace.jsonl) contra o log ao vivo."""
     from redteam.duel import read_trace
@@ -82,6 +89,10 @@ def main() -> int:
     p.add_argument("--out", type=Path)
     p.add_argument("--reuse", type=Path, help="repete só o blue no log desta rodada")
     p.set_defaults(run_command=cmd_duel)
+
+    p = commands.add_parser("rescore", help="pontua de novo rodadas salvas, sem modelo")
+    p.add_argument("runs", type=Path, nargs="+")
+    p.set_defaults(run_command=cmd_rescore)
 
     p = commands.add_parser("attack", help="ataca um alvo já no ar (ex.: o lab com Docker)")
     p.add_argument("--target", required=True, help="URL do alvo, ex.: http://127.0.0.1:8080")

@@ -47,8 +47,7 @@ gravados no log. Com isso mede:
 - **Alcançado.** O objetivo atingiu seu alvo funcional (obteve a sessão, leu
   contas de terceiros, exportou registros, consultou clientes sem chamado).
 - **Detectado.** Um alerta da linha de base cobre o ataque quando pelo menos
-  metade dos eventos do alerta pertence a ele — a mesma regra de meia
-  sobreposição do placar do blue team. Com `--with-agent`, o agente blue team
+  metade dos eventos do alerta pertence a ele. Com `--with-agent`, o agente blue team
   também investiga os eventos ao vivo e o placar mostra o que ele pegou.
 - **Furtivo.** Alcançado e não detectado pela linha de base.
 
@@ -95,6 +94,22 @@ endpoints. A rodada mede a execução e a detecção, não a descoberta de falha
 O árbitro (`redteam/referee.py`) decide pelo log o que foi alcançado. No fim, o
 placar compara as regras antes e depois das propostas do blue, nesta rodada e no
 `holdout`.
+
+### Vários ataques no mesmo incidente
+
+O critério original creditava um ataque só quando ele tinha metade das
+evidências do incidente. Um blue que juntasse etapas da mesma invasão perdia
+pontos. **Mudamos isso depois de ver o resultado das duas primeiras rodadas**, e
+por isso as notas antigas continuam visíveis:
+
+```bash
+python -m redteam rescore runs-red/<rodada>   # nota antiga e nova, sem modelo
+```
+
+Agora um incidente vale para vários ataques, com duas condições: ao menos
+metade das evidências é de ataque, e os ataques estão ligados por IP, sessão ou
+usuário. Um incidente que cite o log inteiro só pontua pelo maior grupo ligado.
+O critério das regras e o do red não mudaram.
 
 ## O analista nos dois papéis
 
