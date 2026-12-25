@@ -22,7 +22,7 @@ from redteam.harness import PARTNER_KEY, live_lab
 from redteam.playbook import DEMO_PASSWORD, SUPPORT_USER, Lab
 from redteam.referee import PARTNER_IP, judge, link
 from redteam.round import RoundReport
-from redteam.scorer import round_markdown, score_round
+from redteam.scorer import evidence_quality, quality_markdown, round_markdown, score_round
 from soc import runner as blue_runner
 from soc import scorer as blue_scorer
 from soc.case import RULES_DIR
@@ -200,16 +200,18 @@ def defend(out_dir: Path, red_dir: Path, model: str, blue: Callable[..., Path]) 
                    if len(attack.intersection(i["evidence_event_ids"])) * 2
                    < len(i["evidence_event_ids"])]
     rules = score_proposed(sorted((blue_dir / "proposed_rules").glob("*.yml")), events, pairs, attack)
+    quality = evidence_quality(report["incidents"], events, attack)
     models = {"red": models_used(red_dir), "blue": models_used(blue_dir)}
     text = "\n".join([round_markdown(results, True),
                       f"Modelo pedido: {model}. Usados: " + "; ".join(
                           f"{side}, {', '.join(names) or 'não registrado'}"
                           for side, names in models.items()) + ".", "",
                       f"Incidentes do blue com maioria de evidências legítimas: {len(unsupported)}.", "",
+                      quality_markdown(quality), "",
                       rules_markdown(rules)])
     (out_dir / "score.md").write_text(text, encoding="utf-8")
     (out_dir / "duel.json").write_text(json.dumps(
         {"model_requested": model, "models_used": models, "red_run": str(red_dir), "blue_run": str(blue_dir),
-         "blue_unsupported": unsupported, "rules": rules}, ensure_ascii=False, indent=2),
+         "blue_unsupported": unsupported, "evidence": quality, "rules": rules}, ensure_ascii=False, indent=2),
         encoding="utf-8")
     return text
