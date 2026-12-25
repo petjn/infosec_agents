@@ -161,6 +161,8 @@ def test_duel_scores_both_agents_from_the_log(tmp_path):
                 tag = None if objective.id == "O2" else objective.id
                 for entry in outcome.trace:
                     fh.write(json.dumps(entry | {"objective_id": tag}) + "\n")
+        (red_dir / "transcript.jsonl").write_text("aviso solto\n" + json.dumps(
+            {"type": "assistant", "message": {"model": "claude-outro", "content": []}}), "utf-8")
         return red_dir
 
     def fake_blue(events_path, _model):
@@ -180,6 +182,8 @@ def test_duel_scores_both_agents_from_the_log(tmp_path):
     assert [i for i, o in objectives.items() if o["detected_by_agent"]] == ["O7"]
     assert "| Incidentes no holdout | 5 de 8 | 6 de 8 |" in text
     assert "| Alertas falsos nesta rodada | 0 | 0 |" in text
+    assert "red, claude-outro; blue, não registrado" in text
+    assert "| Furtivo | Agente |" in text
 
 
 def test_mcp_can_reuse_a_session_and_gives_starting_material():

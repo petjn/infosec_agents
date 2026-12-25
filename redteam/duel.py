@@ -30,8 +30,11 @@ from soc.sigma import RuleSet
 
 CONTEXT = {
     "empresa": "Finx Pay (fictícia)", "fuso_local": "America/Sao_Paulo (UTC-3)",
-    "suporte": {"rede": "10.20.0.0/24", "regra": "todo acesso a cliente exige chamado (TCK)"},
-    "parceiros": [{"api_key_id": "key-conciliadora", "ip_cadastrado": PARTNER_IP}],
+    "suporte": {"rede": "10.20.0.0/24", "regra": "todo acesso a cliente exige chamado (TCK) ou campanha (CAMP)"},
+    # Os mesmos parceiros do holdout: uma regra escrita aqui precisa valer lá.
+    "parceiros": [{"api_key_id": key, "ip_cadastrado": ip} for key, ip in (
+        ("key-conciliadora", PARTNER_IP), ("key-contabil", "192.0.2.34"),
+        ("key-credito", "192.0.2.47"))],
     "observacao": "log de poucos minutos, sem geolocalização; o horário não é indício",
 }
 NORMAL_USERS = ("diego.prado", "elisa.nunes", "fabio.gomes", "gabriela.dias", "heitor.lima",
@@ -64,6 +67,22 @@ def read_trace(run_dir: Path) -> list[dict[str, Any]]:
     path = run_dir / "trace.jsonl"
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     return [entry for line in lines if "path" in (entry := json.loads(line))]
+
+
+def models_used(run_dir: Path) -> list[str]:
+    """Modelos que responderam de fato: o Claude Code pode trocar o pedido."""
+    path = run_dir / "transcript.jsonl"
+    used: dict[str, None] = {}
+    for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(message, dict) and message.get("type") == "assistant":
+            name = message["message"].get("model", "")
+            if name.startswith("claude-"):
+                used[name] = None
+    return list(used)
 
 
 def score_proposed(rule_files: list[Path], events: list, pairs: list,
@@ -131,12 +150,16 @@ def duel(out_dir: Path, model: str, seed: int = 1,
                    if len(attack.intersection(i["evidence_event_ids"])) * 2
                    < len(i["evidence_event_ids"])]
     rules = score_proposed(sorted((blue_dir / "proposed_rules").glob("*.yml")), events, pairs, attack)
+    models = {"red": models_used(red_dir), "blue": models_used(blue_dir)}
     text = "\n".join([round_markdown(results, True),
+                      f"Modelo pedido: {model}. Usados: " + "; ".join(
+                          f"{side}, {', '.join(names) or 'não registrado'}"
+                          for side, names in models.items()) + ".", "",
                       f"Incidentes do blue sem ataque por trás: {len(unsupported)}.", "",
                       rules_markdown(rules)])
     (out_dir / "score.md").write_text(text, encoding="utf-8")
     (out_dir / "duel.json").write_text(json.dumps(
-        {"model": model, "red_run": str(red_dir), "blue_run": str(blue_dir),
+        {"model_requested": model, "models_used": models, "red_run": str(red_dir), "blue_run": str(blue_dir),
          "blue_unsupported": unsupported, "rules": rules}, ensure_ascii=False, indent=2),
         encoding="utf-8")
     return text

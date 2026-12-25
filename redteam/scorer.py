@@ -105,8 +105,8 @@ def round_markdown(results: list[ObjectiveResult], with_agent: bool = False) -> 
     header = "| Obj | Ataque | Técnicas | Alcançado | Regras | Furtivo |"
     sep = "|---|---|---|---|---|---|"
     if with_agent:
-        header = header[:-1] + " Agente |"
-        sep = sep[:-1] + "---|"
+        header = header + " Agente |"
+        sep = sep + "---|"
     lines = ["# Round red × blue", "",
              f"Red alcançou **{total['achieved']} de {total['objectives']}** objetivos. "
              f"A linha de base do blue team detectou **{total['detected_by_rules']}**.", ""]
@@ -119,7 +119,7 @@ def round_markdown(results: list[ObjectiveResult], with_agent: bool = False) -> 
                f"| {_mark(r.outcome.achieved)} | {', '.join(r.rules_fired) or '—'} "
                f"| {_mark(r.stealthy)} |")
         if with_agent:
-            row = row[:-1] + f" {_mark(r.agent_detected)} |"
+            row = row + f" {_mark(r.agent_detected)} |"
         lines.append(row)
     lines.append("")
     if total["stealthy"]:
