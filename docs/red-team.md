@@ -83,6 +83,7 @@ web, e com a saída para o mundo presa ao alvo. Cada chamada fica em
 
 ```bash
 python -m redteam duel
+python -m redteam duel --reuse runs-red/<rodada>   # só o blue, no mesmo log
 ```
 
 O red decide seus passos no laboratório em processo, entre sessões legítimas de

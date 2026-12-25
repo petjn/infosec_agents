@@ -44,11 +44,13 @@ def cmd_operate(args: argparse.Namespace) -> None:
 
 
 def cmd_duel(args: argparse.Namespace) -> None:
-    from redteam.duel import duel
+    from redteam.duel import duel, rematch
 
     out_dir = args.out or rnd.new_run_dir()
     print(f"Rodada com modelo nos dois lados ({args.model}), em {out_dir}")
-    print("\n" + duel(out_dir, args.model, args.seed))
+    text = (rematch(args.reuse, out_dir, args.model) if args.reuse
+            else duel(out_dir, args.model, args.seed))
+    print("\n" + text)
     print(f"Placar e eventos em {out_dir}")
 
 
@@ -78,6 +80,7 @@ def main() -> int:
     p.add_argument("--seed", type=int, default=1, help="semente do tráfego legítimo")
     p.add_argument("--model", default="claude-opus-5-6")
     p.add_argument("--out", type=Path)
+    p.add_argument("--reuse", type=Path, help="repete só o blue no log desta rodada")
     p.set_defaults(run_command=cmd_duel)
 
     p = commands.add_parser("attack", help="ataca um alvo já no ar (ex.: o lab com Docker)")
