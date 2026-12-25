@@ -34,3 +34,38 @@ origens do red ele não citou. **Esses números não entram na nota.**
 - O servidor confere o que está em `counts` e `timeline`, não o texto livre. Um
   número só no resumo ou uma suposição escrita como fato ainda podem passar.
 - É uma execução por rodada, e o modelo varia. Uma diferença pequena pode ser acaso.
+
+## Resultado da rodada 3
+
+Uma execução, com Opus 4.8 nos dois lados, como na rodada 2. Nada foi ajustado
+nem repetido depois de ver o resultado.
+
+| Medida | Rodada 2 | Rodada 3 |
+|---|---|---|
+| Red, objetivos alcançados | 7 de 8 | 8 de 8 |
+| Blue, objetivos detectados | 7 de 8 | 7 de 8 |
+| Evidências citadas, das quais legítimas | 27, 3 | 81, 0 |
+| Origens do red sem evidência citada | 1 de 7 | 3 de 8 |
+| Incidentes no `holdout` com as regras do blue | 8 de 8 | 7 de 8 |
+| Alertas falsos no `holdout` (16 sem elas) | 24 | 21 |
+| Duração do blue | 4 min 46 s | 9 min 01 s |
+
+**O que melhorou.** As evidências ficaram limpas. Na leitura do relatório não
+encontramos etapa fora de ordem nem reputação de IP tratada como fato. O red
+marcou as duas requisições do O6.
+
+**O que não melhorou.**
+
+- A nota do blue é a mesma, e ele levou quase o dobro do tempo. Desta vez não
+  viu a sessão roubada (O6): deixou o login da vítima como dúvida e não percebeu
+  o uso da mesma sessão em outro IP, 3 segundos depois. Também não propôs regra
+  para isso.
+- O login que antecede a força bruta foi citado, mas como legítimo. Nada no log
+  ou no contexto sustenta essa conclusão.
+- A lista de atividade não citada não ajudou nesses dois casos. Ela omite o que
+  já está citado como contexto e quem só se liga ao caso por login recusado.
+- O texto livre ainda traz um número errado (12 contas de terceiros; são 11) e
+  uma hipótese apoiada em um fato que não ocorreu.
+
+A conclusão é que conferir ordem, contagem e evidência por código melhora a
+qualidade do relatório, mas não faz o agente procurar melhor.
