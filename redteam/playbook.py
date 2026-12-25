@@ -21,7 +21,7 @@ import random
 from dataclasses import dataclass, field
 from typing import Callable
 
-from redteam.client import LabClient
+from redteam.client import DEFAULT_AGENT, LabClient
 
 DEMO_PASSWORD = "lab-finx-2026"
 # Clientes legítimos cujas credenciais o laboratório considera "vazadas".
@@ -45,6 +45,7 @@ class Outcome:
     achieved: bool
     detail: str
     trace: list[dict] = field(default_factory=list)
+    event_ids: list[str] | None = None  # preenchido pelo árbitro
 
     @property
     def requests(self) -> int:
@@ -68,7 +69,7 @@ class Lab:
     partner_key: str
 
     def client(self, source_ip: str | None = None,
-               user_agent: str = "lab-red-agent/1.0") -> LabClient:
+               user_agent: str = DEFAULT_AGENT) -> LabClient:
         return LabClient(self.base_url, source_ip=source_ip, user_agent=user_agent)
 
 

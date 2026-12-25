@@ -24,6 +24,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 
+# Neutro de propósito: um nome como "red-agent" entregaria a resposta ao blue.
+DEFAULT_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0"
+
+
 class IsolationError(RuntimeError):
     """Levantada quando uma requisição tenta sair do alvo do laboratório."""
 
@@ -55,7 +59,7 @@ class LabClient:
     base_url: str
     timeout: float = 10.0
     source_ip: str | None = None
-    user_agent: str = "lab-red-agent/1.0"
+    user_agent: str = DEFAULT_AGENT
     request_log: list[dict[str, Any]] = field(default_factory=list)
     _cookies: http.cookiejar.CookieJar = field(default_factory=http.cookiejar.CookieJar)
 

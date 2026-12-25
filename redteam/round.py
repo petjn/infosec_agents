@@ -20,6 +20,7 @@ from typing import Any
 
 from redteam.harness import PARTNER_KEY, live_lab
 from redteam.playbook import OBJECTIVES, Lab, Objective, Outcome
+from redteam.referee import judge
 from redteam.scorer import ObjectiveResult, round_markdown, score_round, summary
 from soc.case import REPO, RULES_DIR
 from soc.events import load_events
@@ -89,6 +90,9 @@ def scripted_round(out_dir: Path, seed: int = 1, with_agent: bool = False,
     with live_lab(events_path) as base_url:
         objectives = run_playbook(Lab(base_url, PARTNER_KEY), seed)
     events = load_events(events_path)
+    # Quem decide o que foi alcançado é o árbitro, pelo log.
+    entries = [e | {"objective_id": o.id} for o, out in objectives for e in out.trace]
+    objectives = judge(entries, events)
     alerts = RuleSet.from_dir(RULES_DIR).run(events)
     (out_dir / "red_trace.json").write_text(
         json.dumps(_trace(objectives), ensure_ascii=False, indent=2), encoding="utf-8")

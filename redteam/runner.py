@@ -66,7 +66,7 @@ def login_env() -> dict[str, str]:
 
 
 def operate(target: str, partner_key: str = "", model: str = DEFAULT_MODEL,
-            timeout: int = 1800) -> Path:
+            timeout: int = 3600) -> Path:
     run_dir = create_run(target, partner_key)
     process = subprocess.Popen(
         command(run_dir, model), cwd=run_dir, env=login_env(), text=True, encoding="utf-8",
@@ -87,7 +87,10 @@ def operate(target: str, partner_key: str = "", model: str = DEFAULT_MODEL,
         if process.poll() is None:
             process.kill()
     if not (run_dir / "red_report.json").exists():
-        raise AgentError(f"o agente terminou sem relatório. {final}\nDetalhes em {run_dir}")
+        # O placar usa o registro das requisições; sem relatório ele ainda vale.
+        if not (run_dir / "trace.jsonl").exists():
+            raise AgentError(f"o agente não atacou nada. {final}\nDetalhes em {run_dir}")
+        print(f"Aviso: o red terminou sem relatório. {final}", file=sys.stderr)
     return run_dir
 
 

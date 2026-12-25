@@ -60,7 +60,7 @@ modelo nenhum — serve de ponta a ponta na CI:
 ```bash
 pip install -e ".[lab]"
 python -m redteam round                 # red ataca, blue (regras) detecta, placar
-python -m redteam round --with-agent     # também roda o agente blue team (Claude Code)
+python -m redteam round --with-agent     # blue com modelo; o red segue o roteiro
 ```
 
 O agente red team, dirigido pelo Claude Code com o seu login (sem chave de API,
@@ -76,8 +76,24 @@ Para abuso de chave de parceiro contra o alvo com Docker, defina
 
 O agente tem só as ferramentas do servidor MCP `red`: sem terminal, arquivos ou
 web, e com a saída para o mundo presa ao alvo. Cada chamada fica em
-`trace.jsonl`; `python -m redteam score <pasta>` pontua um trace de agente
-contra o log ao vivo.
+`trace.jsonl`; `python -m redteam score <pasta>` pontua essa operação contra
+`data/live/events.jsonl`.
+
+## Um modelo em cada lado
+
+```bash
+python -m redteam duel
+```
+
+O red decide seus passos no laboratório em processo, entre sessões legítimas de
+clientes, suporte e parceiro. Depois o blue recebe só o log e o contexto da
+empresa. Os dois rodam pelo Claude Code com o seu login.
+
+O red começa com credenciais fictícias já vazadas e conhece os objetivos e
+endpoints. A rodada mede a execução e a detecção, não a descoberta de falhas.
+O árbitro (`redteam/referee.py`) decide pelo log o que foi alcançado. No fim, o
+placar compara as regras antes e depois das propostas do blue, nesta rodada e no
+`holdout`.
 
 ## O analista nos dois papéis
 

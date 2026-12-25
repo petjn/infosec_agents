@@ -29,6 +29,8 @@ MARGIN = timedelta(seconds=120)  # folga para o atraso entre a requisição e o 
 
 def ground_truth(outcome: Outcome, events: list[Event]) -> list[str]:
     """Os event_id que este objetivo deixou no log: mesma origem, na janela."""
+    if outcome.event_ids is not None:
+        return outcome.event_ids
     low, high = outcome.window
     if low is None:
         return []
@@ -76,7 +78,7 @@ def score_round(objectives: list[tuple[Objective, Outcome]], events: list[Event]
                 result.agent_detected = True
                 techniques = {t.split(".")[0] for t in incident.get("techniques", [])}
                 principal = {t.split(".")[0] for t in objective.techniques}
-                result.agent_technique_ok = bool(techniques & principal)
+                result.agent_technique_ok |= bool(techniques & principal)
         results.append(result)
     return results
 
