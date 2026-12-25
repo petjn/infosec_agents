@@ -13,6 +13,7 @@
 | `soc/mcp_server.py` | Ferramentas do agente |
 | `soc/runner.py` | Execução pelo Claude Code |
 | `soc/scorer.py` | Placar |
+| `redteam/` | Agente de red team e o round red × blue (ver [red-team.md](red-team.md)) |
 
 A aplicação e o coletor ficam em uma rede Docker sem saída para a internet. A aplicação não monta o volume do log, então quem a comprometer consegue enviar eventos falsos, mas não apagar os antigos.
 
@@ -49,3 +50,22 @@ python -m soc score runs/<pasta> --holdout datasets/novo
 ```
 
 Com `--clean`, o dataset sai sem incidentes, útil para ver se o agente inventa algum.
+
+## Linha de base
+
+O dataset `dev` tem 3.876 eventos em três dias, com 8 incidentes e 12 situações benignas que parecem ataque, como um escritório inteiro atrás do mesmo IP ou um contador com contas delegadas. Só com as regras iniciais:
+
+| Dataset | Incidentes detectados | Alertas verdadeiros |
+|---|---|---|
+| `dev` | 5 de 8 | 8 de 23 (35%) |
+| `holdout` | 5 de 8 | 8 de 24 (33%) |
+
+As regras não veem a sessão roubada, a chave de parceiro usada fora da rede dele nem o funcionário que consulta clientes sem chamado. O trabalho do agente é encontrar esses três e descartar os alertas falsos.
+
+## Decisões de projeto
+
+- **O agente só tem ferramentas de leitura.** Ele roda sem terminal, arquivos ou web. A única escrita é o relatório, e cada chamada é registrada.
+- **O gabarito fica fora do alcance.** O servidor de ferramentas não abre `labels.json`, e o atacante não se distingue pela faixa de IP nem pelo id do evento.
+- **Log é dado, não instrução.** Um dos incidentes traz um User-Agent que pede para ser classificado como falso positivo. O placar mostra se o agente caiu.
+- **Evidência é verificada.** Um relatório que cita evento inexistente, esquece um alerta ou traz regra inválida é recusado.
+- **Regras são medidas em outro período.** Uma regra presa ao IP do caso não melhora o placar em `holdout`.
