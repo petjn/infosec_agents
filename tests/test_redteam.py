@@ -147,7 +147,7 @@ def test_missing_claude_is_explained(tmp_path, monkeypatch):
 # --- Rodada com dois agentes, sem o modelo -----------------------------------
 
 def test_duel_scores_both_agents_from_the_log(tmp_path):
-    from redteam.duel import duel, rematch
+    from redteam.duel import duel, rematch, rescore
     from redteam.playbook import Lab
     from soc.events import load_events
     from tests.test_agent import SESSION_RULE
@@ -185,10 +185,28 @@ def test_duel_scores_both_agents_from_the_log(tmp_path):
     assert "| Alertas falsos nesta rodada | 0 | 0 |" in text
     assert "red, claude-outro; blue, não registrado" in text
     assert "| Furtivo | Agente |" in text
+    assert "**1 de 8** | **1 de 8**" in rescore(tmp_path / "out")
     shutil.rmtree(blue_dir)
     before = (tmp_path / "out/score.md").read_bytes()
     assert rematch(tmp_path / "out", tmp_path / "again", "nenhum", blue=fake_blue) == text
     assert (tmp_path / "out/score.md").read_bytes() == before
+
+
+def test_linked_attacks_can_share_an_incident_but_dumping_the_log_cannot():
+    from redteam.scorer import credited
+
+    def event(i, ip, user=None, kind="account_view"):
+        return {"event_id": i, "event": kind, "src_ip": ip, "user": user}
+
+    by_id = {e["event_id"]: e for e in (
+        event("a", "1", "ana"), event("b", "2", "ana"), event("c", "3"),
+        event("d", "4", "ana", "login_failed"), event("x", "9"), event("y", "9"),
+        event("z", "9"))}
+    truths = {"O1": {"a"}, "O5": {"b"}, "O3": {"c"}, "O2": {"d"}}
+    attack = set("abcd")
+    assert credited(["a", "b"], truths, attack, by_id) == {"O1", "O5"}
+    assert credited(list("abcd"), truths, attack, by_id) == {"O1", "O5"}
+    assert credited(["a", "x", "y"], truths, attack, by_id) == set()
 
 
 def test_mcp_can_reuse_a_session_and_gives_starting_material():

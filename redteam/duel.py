@@ -11,6 +11,7 @@ import json
 import random
 import shutil
 import tempfile
+from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
@@ -146,6 +147,39 @@ def rematch(previous: Path, out_dir: Path, model: str,
     return defend(out_dir, red_dir, model, blue)
 
 
+def rescore(out_dir: Path) -> str:
+    """Pontua de novo uma rodada salva, com o critério antigo e o atual."""
+    saved = json.loads((out_dir / "duel.json").read_text(encoding="utf-8"))
+    events = load_events(out_dir / "events.jsonl")
+    trace = read_trace(Path(saved["red_run"]))
+    report = json.loads((Path(saved["blue_run"]) / "report.json").read_text(encoding="utf-8"))
+    attack = {e["event_id"] for linked in link(trace, events).values() for e in linked}
+    results = score_round(judge(trace, events), events, [], report["incidents"], attack)
+    old, new = (sum(getattr(r, name) for r in results)
+                for name in ("agent_detected_v1", "agent_detected"))
+    lines = [f"# Detecção do agente blue em {out_dir.name}", "",
+             "O critério novo foi definido depois de ver as duas primeiras rodadas.", "",
+             "| Obj | Ataque | Critério antigo | Critério novo |", "|---|---|---|---|",
+             *(f"| {r.objective.id} | {r.objective.title} "
+               f"| {'sim' if r.agent_detected_v1 else 'não'} "
+               f"| {'sim' if r.agent_detected else 'não'} |" for r in results),
+             f"| | **Total** | **{old} de {len(results)}** | **{new} de {len(results)}** |", "",
+             "## Evidências por incidente", "",
+             "| Incidente | Evidências | Por objetivo | Outro ataque | Legítimas |",
+             "|---|---|---|---|---|"]
+    owner = {i: r.objective.id for r in results for i in r.event_ids}
+    for incident in report["incidents"]:
+        cited = incident["evidence_event_ids"]
+        counts = Counter(owner[i] for i in cited if i in owner)
+        extra = sum(i in attack and i not in owner for i in cited)
+        lines.append(f"| {incident['title'].replace('|', '/')} | {len(cited)} "
+                     f"| {', '.join(f'{k}: {v}' for k, v in sorted(counts.items())) or 'nenhuma'} "
+                     f"| {extra} | {sum(i not in attack for i in cited)} |")
+    text = "\n".join([*lines, ""])
+    (out_dir / "rescore.md").write_text(text, encoding="utf-8")
+    return text
+
+
 def defend(out_dir: Path, red_dir: Path, model: str, blue: Callable[..., Path]) -> str:
     """O blue investiga o log e o árbitro pontua os dois lados."""
     (out_dir / "context.yml").write_text(
@@ -160,7 +194,7 @@ def defend(out_dir: Path, red_dir: Path, model: str, blue: Callable[..., Path]) 
     blue_dir = blue(events_path, model)
     report = json.loads((blue_dir / "report.json").read_text(encoding="utf-8"))
     alerts = RuleSet.from_dir(RULES_DIR).run(events)
-    results = score_round(pairs, events, alerts, report["incidents"])
+    results = score_round(pairs, events, alerts, report["incidents"], attack)
     RoundReport(results, True).write(out_dir)
     unsupported = [i["title"] for i in report["incidents"]
                    if len(attack.intersection(i["evidence_event_ids"])) * 2
@@ -171,7 +205,7 @@ def defend(out_dir: Path, red_dir: Path, model: str, blue: Callable[..., Path]) 
                       f"Modelo pedido: {model}. Usados: " + "; ".join(
                           f"{side}, {', '.join(names) or 'não registrado'}"
                           for side, names in models.items()) + ".", "",
-                      f"Incidentes do blue sem ataque por trás: {len(unsupported)}.", "",
+                      f"Incidentes do blue com maioria de evidências legítimas: {len(unsupported)}.", "",
                       rules_markdown(rules)])
     (out_dir / "score.md").write_text(text, encoding="utf-8")
     (out_dir / "duel.json").write_text(json.dumps(

@@ -10,8 +10,13 @@ origem (src_ip) e pela janela de tempo da execução. Com isso mede:
     furtivo     alcançado e não detectado pela linha de base.
 
 Um alerta cobre um objetivo quando pelo menos metade dos eventos do alerta
-pertence àquele objetivo — a mesma regra de meia sobreposição do placar do blue
-team, para os dois lados falarem a mesma língua.
+pertence àquele objetivo.
+
+Um incidente do agente blue pode juntar vários ataques, desde que:
+    - ao menos metade das evidências seja de ataque, e não de tráfego legítimo;
+    - os ataques creditados estejam ligados entre si por IP, sessão ou usuário.
+Sem a segunda condição, um único incidente com o log inteiro teria nota máxima.
+O critério original, de um ataque por incidente, segue em `agent_detected_v1`.
 """
 from __future__ import annotations
 
@@ -54,6 +59,7 @@ class ObjectiveResult:
     rules_fired: list[str]           # títulos das regras que cobriram o ataque
     agent_detected: bool = False
     agent_technique_ok: bool = False
+    agent_detected_v1: bool = False
 
     @property
     def detected_by_rules(self) -> bool:
@@ -64,17 +70,45 @@ class ObjectiveResult:
         return self.outcome.achieved and not self.detected_by_rules
 
 
+def _links(events: list[Event]) -> set[tuple[str, str]]:
+    """IPs, sessões e usuários de um ataque. Um login recusado não liga o
+    usuário: quem testa senhas em massa não tem relação com cada cliente."""
+    return {(field, event[field]) for event in events
+            for field in ("src_ip", "session_id", "user")
+            if event.get(field) and not (field == "user" and event["event"] == "login_failed")}
+
+
+def credited(evidence: list[str], truths: dict[str, set[str]], attack: set[str],
+             by_id: dict[str, Event]) -> set[str]:
+    """Objetivos que um incidente do blue comprova, pelas evidências citadas."""
+    if not _covers(evidence, attack):
+        return set()
+    cited = {i: set(evidence) & truth for i, truth in truths.items() if set(evidence) & truth}
+    links = {i: _links([by_id[e] for e in truths[i]]) for i in cited}
+    groups: list[set[str]] = []
+    for objective in cited:
+        joined = [g for g in groups if any(links[objective] & links[o] for o in g)]
+        groups = [g for g in groups if g not in joined] + [{objective}.union(*joined)]
+    # Ataques sem ligação no mesmo incidente: só o grupo mais bem comprovado vale.
+    return max(groups, key=lambda g: sum(len(cited[o]) for o in g), default=set())
+
+
 def score_round(objectives: list[tuple[Objective, Outcome]], events: list[Event],
-                alerts: list[Alert], agent_incidents: list[dict[str, Any]] | None = None
-                ) -> list[ObjectiveResult]:
+                alerts: list[Alert], agent_incidents: list[dict[str, Any]] | None = None,
+                attack: set[str] | None = None) -> list[ObjectiveResult]:
     results = []
+    by_id = {e["event_id"]: e for e in events}
+    truths = {o.id: set(ground_truth(outcome, events)) for o, outcome in objectives}
+    attack = (attack or set()).union(*truths.values())
+    proven = [(incident, credited(incident["evidence_event_ids"], truths, attack, by_id))
+              for incident in agent_incidents or []]
     for objective, outcome in objectives:
-        truth = set(ground_truth(outcome, events))
+        truth = truths[objective.id]
         fired = sorted({a.rule_title for a in alerts if _covers(a.event_ids, truth)})
         result = ObjectiveResult(objective, outcome, sorted(truth), fired)
-        for incident in agent_incidents or []:
-            evidence = incident.get("evidence_event_ids", [])
-            if evidence and len(set(evidence) & truth) / len(evidence) >= MIN_OVERLAP:
+        for incident, objective_ids in proven:
+            result.agent_detected_v1 |= _covers(incident["evidence_event_ids"], truth)
+            if objective.id in objective_ids:
                 result.agent_detected = True
                 techniques = {t.split(".")[0] for t in incident.get("techniques", [])}
                 principal = {t.split(".")[0] for t in objective.techniques}
