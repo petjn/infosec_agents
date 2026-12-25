@@ -80,5 +80,3 @@ O red segue um roteiro fixo, as regras iniciais tentam detectá-lo e o placar ap
 - [Arquitetura e avaliação](docs/arquitetura.md)
 - [Red team e pontuação](docs/red-team.md)
 - [O papel do analista](docs/papel-do-analista.md)
-
-O código foi escrito com apoio do Claude Code.
