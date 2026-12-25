@@ -97,6 +97,9 @@ fora da rede, suporte sem chamado) são as lacunas que o blue team fecha com
 novas regras. Com uma única ferramenta presa ao alvo, o agente não alcança nada
 fora do laboratório. Detalhes em [red-team.md](docs/red-team.md).
 
+O que cada rodada mostrou e o que mudamos por causa dela está em
+[mudancas.md](docs/mudancas.md).
+
 ## Próximos passos
 
 - Chatbot de atendimento da Finx Pay, com logs e detecção de prompt injection.

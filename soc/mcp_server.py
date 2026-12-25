@@ -17,7 +17,7 @@ from typing import Any, Callable
 from mcp.server import MCPServer
 
 from soc.case import Case
-from soc.report import Report, problems, to_markdown
+from soc.report import Report, problems, to_markdown, uncited_activity
 
 FILTER_HELP = (
     "`where` usa a sintaxe de seleção do Sigma: {\"event\": \"login_failed\"}, "
@@ -30,6 +30,7 @@ FILTER_HELP = (
 def build_server(case: Case, run_dir: Path) -> MCPServer:
     server = MCPServer("soc")
     audit = run_dir / "tool_calls.jsonl"
+    reviewed = False
 
     def record(name: str, arguments: dict[str, Any], error: str | None) -> None:
         entry = {"ts": datetime.now(timezone.utc).isoformat(), "tool": name,
@@ -95,12 +96,20 @@ def build_server(case: Case, run_dir: Path) -> MCPServer:
     def read_source(path: str) -> str:
         return case.read_source(path)
 
-    @tool("Entrega o relatório final. Se houver erros, corrija e envie de novo.")
+    @tool("Entrega o relatório final. Se houver erros, corrija e envie de novo. A primeira "
+          "entrega sem erros pode devolver atividade relacionada que você não citou.")
     def submit_report(report: Report) -> str:
+        nonlocal reviewed
         if errors := problems(report, case):
             return {"accepted": False, "errors": errors}
+        if not reviewed and (activity := uncited_activity(report, case)):
+            reviewed = True
+            return {"accepted": False, "uncited_activity": activity,
+                    "next": "Estes eventos dividem usuário, sessão, chave ou IP com suas evidências "
+                            "e não foram citados. Podem ser legítimos. Confira-os, ajuste o que "
+                            "for preciso e envie de novo."}
         (run_dir / "report.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
-        (run_dir / "report.md").write_text(to_markdown(report), encoding="utf-8")
+        (run_dir / "report.md").write_text(to_markdown(report, case), encoding="utf-8")
         rules_dir = run_dir / "proposed_rules"
         rules_dir.mkdir(exist_ok=True)
         for old in rules_dir.glob("*.yml"):

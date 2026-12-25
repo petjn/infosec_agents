@@ -42,6 +42,7 @@ def build_server(base_url: str, partner_key: str, run_dir: Path) -> MCPServer:
     server = MCPServer("red")
     trace = run_dir / "trace.jsonl"
     clients: dict[str, LabClient] = {}
+    marked: dict[str, set[str]] = {}  # objetivo -> origens das requisições marcadas
     lock = threading.Lock()  # o registro segue a ordem real das requisições
 
     def client_for(source_ip: str | None) -> LabClient:
@@ -108,11 +109,13 @@ def build_server(base_url: str, partner_key: str, run_dir: Path) -> MCPServer:
             return json.dumps({"error": str(exc)}, ensure_ascii=False)
         entry = client.request_log[-1] | {"objective_id": objective_id}
         record(entry)
+        if objective_id:
+            marked.setdefault(objective_id, set()).add(source_ip or "default")
         return json.dumps({"status": res.status, "body": res.body[:4000]}, ensure_ascii=False)
 
     @tool("Entrega o relatório final da operação. Se vier recusado, corrija e envie de novo.")
     def submit_report(report: RedReport) -> str:
-        if errors := problems(report, {o.id for o in OBJECTIVES}):
+        if errors := problems(report, {o.id for o in OBJECTIVES}, marked):
             return json.dumps({"accepted": False, "errors": errors}, ensure_ascii=False)
         (run_dir / "red_report.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
         (run_dir / "red_report.md").write_text(to_markdown(report), encoding="utf-8")

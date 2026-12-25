@@ -117,6 +117,24 @@ def score_round(objectives: list[tuple[Objective, Outcome]], events: list[Event]
     return results
 
 
+def evidence_quality(incidents: list[dict[str, Any]], events: list[Event],
+                     attack: set[str]) -> dict[str, Any]:
+    """Informativo, fora da nota: o que o blue citou a mais e deixou de citar."""
+    cited = [i for incident in incidents for i in incident["evidence_event_ids"]]
+    by_id = {e["event_id"]: e for e in events}
+    origins = {by_id[i]["src_ip"] for i in attack}
+    return {"cited": len(cited), "legitimate": sum(i not in attack for i in cited),
+            "origins": len(origins),
+            "missing_origins": sorted(origins - {by_id[i]["src_ip"] for i in cited})}
+
+
+def quality_markdown(quality: dict[str, Any]) -> str:
+    missing = ", ".join(quality["missing_origins"]) or "nenhuma"
+    return (f"Evidências citadas pelo blue: {quality['cited']}, das quais {quality['legitimate']} "
+            f"de tráfego legítimo. Origens do red sem nenhuma evidência citada: {missing} "
+            f"(de {quality['origins']}). Estes números não entram na nota.")
+
+
 def summary(results: list[ObjectiveResult], with_agent: bool = False) -> dict[str, Any]:
     achieved = [r for r in results if r.outcome.achieved]
     return {

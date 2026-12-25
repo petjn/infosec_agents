@@ -7,6 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Technique = Annotated[str, StringConstraints(pattern=r"^T\d{4}(\.\d{3})?$")]
 
+# O O6 compara duas origens: as duas requisições precisam da marcação.
+MIN_ORIGINS = {"O6": 2}
+
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -28,14 +31,24 @@ class RedReport(_Model):
     recommendations: list[str] = Field(default=[], description="Detecções ou correções sugeridas")
 
 
-def problems(report: RedReport, objective_ids: set[str]) -> list[str]:
-    """Erros que o próprio agente corrige. Lista vazia = aceito."""
+def problems(report: RedReport, objective_ids: set[str],
+             marked: dict[str, set[str]]) -> list[str]:
+    """Erros que o próprio agente corrige. Lista vazia = aceito.
+
+    `marked` traz as origens das requisições marcadas com cada objetivo.
+    """
     found = []
     seen = [c.objective_id for c in report.objectives]
     if unknown := sorted(set(seen) - objective_ids):
         found.append(f"objetivos inexistentes: {', '.join(unknown)}")
     if repeated := sorted({i for i in seen if seen.count(i) > 1}):
         found.append(f"objetivos repetidos: {', '.join(repeated)}")
+    for claim in report.objectives:
+        needed, found_in = MIN_ORIGINS.get(claim.objective_id, 1), marked.get(claim.objective_id, set())
+        if claim.achieved and claim.objective_id in objective_ids and len(found_in) < needed:
+            found.append(f"{claim.objective_id} consta como alcançado, mas há requisições marcadas com "
+                         f"ele em {len(found_in)} origem(ns) e o critério exige {needed}. O árbitro só "
+                         "conta o que foi marcado: refaça com a marcação ou declare não alcançado")
     return found
 
 

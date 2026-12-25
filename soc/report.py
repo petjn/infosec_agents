@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from soc.case import Case
+from soc.events import parse_ts
 from soc.sigma import RuleSet, SigmaError
 
 IncidentType = Literal[
@@ -36,6 +37,19 @@ class Entities(_Model):
     api_keys: list[str] = []
 
 
+class Step(_Model):
+    event_id: str = Field(description="Um event_id de evidence_event_ids ou context_event_ids")
+    action: str = Field(description="O que o evento mostra; o horário é preenchido pelo log")
+
+
+class Count(_Model):
+    what: str = Field(description="O que o número conta")
+    where: dict[str, Any] = Field(min_length=1, description="Filtro de query_events que o reproduz")
+    start: str | None = None
+    end: str | None = None
+    total: int
+
+
 class Incident(_Model):
     title: str
     type: IncidentType
@@ -44,7 +58,13 @@ class Incident(_Model):
     summary: str
     entities: Entities
     evidence_event_ids: list[str] = Field(
-        min_length=1, max_length=60, description="event_id reais que sustentam a conclusão")
+        min_length=1, max_length=60, description="event_id reais que fazem parte da ação suspeita")
+    context_event_ids: list[str] = Field(
+        default=[], description="event_id legítimos, usados só para comparação")
+    timeline: list[Step] = Field(min_length=1, description="Etapas na ordem em que ocorreram")
+    counts: list[Count] = Field(description="Toda contagem citada no texto, para conferência")
+    hypotheses: list[str] = Field(
+        description="O que você supõe e nem o log nem o contexto mostram, e como confirmar")
     containment: list[str] = Field(description="Ações sugeridas; uma pessoa decide executar")
 
 
@@ -70,6 +90,59 @@ class Report(_Model):
     open_questions: list[str] = Field(default=[], description="O que o log não permite concluir")
 
 
+def _unverified(incident: Incident, case: Case) -> list[str]:
+    """Ordem e contagens que o log desmente."""
+    found, name = [], f"'{incident.title}'"
+    evidence, context = set(incident.evidence_event_ids), set(incident.context_event_ids)
+    if both := sorted(evidence & context):
+        found.append(f"{name} usa o mesmo evento como evidência e contexto: {', '.join(both)}")
+    if invented := sorted(context - case.by_id.keys()):
+        found.append(f"{name} cita contexto inexistente: {', '.join(invented)}")
+    steps = [s.event_id for s in incident.timeline]
+    if loose := [i for i in steps if i not in evidence | context]:
+        found.append(f"{name}: eventos da timeline fora das evidências: {', '.join(loose)}")
+    known = [i for i in steps if i in case.by_id]
+    for before, after in zip(known, known[1:]):
+        if parse_ts(case.by_id[before]["ts"]) > parse_ts(case.by_id[after]["ts"]):
+            found.append(f"{name}: timeline fora de ordem, {after} ocorreu antes de {before}")
+    for count in incident.counts:
+        try:
+            total = len(case.select(count.where, count.start, count.end))
+        except ValueError as exc:
+            found.append(f"{name}: filtro inválido em '{count.what}': {exc}")
+            continue
+        if total != count.total:
+            found.append(f"{name}: '{count.what}' informa {count.total}, mas o filtro devolve {total}")
+    return found
+
+
+def uncited_activity(report: Report, case: Case, top: int = 40) -> list[dict[str, Any]]:
+    """Eventos fora do relatório que dividem usuário, sessão, chave ou IP com ele.
+
+    Usa só o log. Pode ser atividade legítima da vítima ou uma etapa esquecida:
+    quem decide é o agente. Quem só aparece em login recusado não conta como elo.
+    """
+    evidence = {i for n in report.incidents for i in n.evidence_event_ids}
+    cited = evidence | {i for n in report.incidents for i in n.context_event_ids}
+    fields = ("user", "session_id", "api_key_id", "src_ip")
+    links = {(f, e[f]) for e in (case.by_id[i] for i in evidence if i in case.by_id)
+             for f in fields
+             if e.get(f) and not (f == "user" and e["event"] == "login_failed")}
+    origins = {value for field, value in links if field == "src_ip"}
+    groups: dict[tuple, list[dict[str, Any]]] = {}
+    for event in case.events:
+        shared = [f for f in fields if (f, event.get(f)) in links]
+        if shared and event["event_id"] not in cited:
+            key = event.get("src_ip"), event["event"], event.get("user"), tuple(shared)
+            groups.setdefault(key, []).append(event)
+    rows = [{"src_ip": ip, "event": kind, "user": user, "shared": list(shared),
+             "count": len(items), "first_ts": items[0]["ts"], "last_ts": items[-1]["ts"],
+             "sample_event_ids": [e["event_id"] for e in items[:3]]}
+            for (ip, kind, user, shared), items in groups.items()]
+    # Primeiro as origens que o relatório não menciona.
+    return sorted(rows, key=lambda r: (r["src_ip"] in origins, r["first_ts"]))[:top]
+
+
 def problems(report: Report, case: Case) -> list[str]:
     """Erros que o próprio agente consegue corrigir. Lista vazia = aceito."""
     found = []
@@ -84,6 +157,7 @@ def problems(report: Report, case: Case) -> list[str]:
     for incident in report.incidents:
         if invented := [i for i in incident.evidence_event_ids if i not in case.by_id]:
             found.append(f"'{incident.title}' cita eventos inexistentes: {', '.join(invented)}")
+        found += _unverified(incident, case)
     names = Counter(r.filename for r in report.proposed_rules)
     for name, count in names.items():
         if count > 1 or name in case.rule_texts:
@@ -98,16 +172,22 @@ def problems(report: Report, case: Case) -> list[str]:
     return found
 
 
-def to_markdown(report: Report) -> str:
+def to_markdown(report: Report, case: Case) -> str:
     verdicts = Counter(v.verdict for v in report.verdicts)
     lines = ["# Relatório do blue team", "", report.executive_summary, "", "## Incidentes", ""]
     for number, item in enumerate(report.incidents, 1):
         entities = [f"{k}: {', '.join(v)}" for k, v in item.entities.model_dump().items() if v]
         lines += [f"### {number}. {item.title}", "",
                   f"**{item.type}**, severidade **{item.severity}**, {', '.join(item.techniques)}", "",
-                  item.summary, "", *(f"- {e}" for e in entities),
+                  item.summary, "", "Sequência (horário do log, UTC):", "",
+                  *(f"- {case.by_id[s.event_id]['ts']} `{s.event_id}`: {s.action}"
+                    for s in item.timeline), "", *(f"- {e}" for e in entities),
+                  *(f"- contagem conferida: {c.what}, {c.total}" for c in item.counts),
+                  *(f"- **hipótese, não comprovada:** {h}" for h in item.hypotheses),
                   f"- evidências ({len(item.evidence_event_ids)}): "
-                  + ", ".join(f"`{i}`" for i in item.evidence_event_ids[:8]), "",
+                  + ", ".join(f"`{i}`" for i in item.evidence_event_ids[:8]),
+                  *([f"- contexto legítimo: {', '.join(f'`{i}`' for i in item.context_event_ids[:8])}"]
+                    if item.context_event_ids else []), "",
                   "Contenção sugerida:", "", *(f"- [ ] {c}" for c in item.containment), ""]
     lines += ["## Triagem dos alertas", "",
               f"{verdicts['true_positive']} verdadeiros, {verdicts['false_positive']} falsos.", ""]
